@@ -189,10 +189,17 @@ class PPRepository(object):
         with switch_working_dir(self.repo_parent_dir):
             remove_repo_using_rm(self.name)
 
-    def update(self, platform=None):
-        """update"""
+    def update(self, platform=None, custom_git_url=None):
+        """更新仓库代码，支持自定义 git 仓库"""
         branch = self.meta.get("branch", None)
-        git_url = f"https://{platform}{self.git_path}"
+        
+        # 优先使用自定义 git_url
+        if custom_git_url:
+            git_url = custom_git_url
+            logging.info(f"使用自定义 git 仓库更新: {git_url}")
+        else:
+            git_url = f"https://{platform}{self.git_path}"
+        
         with switch_working_dir(self.root_dir):
             try:
                 fetch_repo_using_git(branch=branch, url=git_url)
@@ -411,13 +418,13 @@ class RepositoryGroupGetter(object):
         super().__init__()
         self.repos = repos
 
-    def get(self, force=False, platform=None):
-        """clone"""
+    def get(self, force=False, platform=None, custom_git_url=None):
+        """克隆或更新仓库，支持自定义 git 仓库"""
         if force:
             self.remove()
         for repo in self.repos:
             repo.download()
-            repo.update(platform=platform)
+            repo.update(platform=platform, custom_git_url=custom_git_url)
 
     def remove(self):
         """remove"""

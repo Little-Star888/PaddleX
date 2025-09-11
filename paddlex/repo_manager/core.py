@@ -97,8 +97,9 @@ def setup(
     update_repos=False,
     use_local_repos=False,
     deps_to_replace=None,
+    custom_git_url=None,
 ):
-    """setup"""
+    """设置和安装 PaddleX 仓库，支持自定义 git 仓库"""
     if update_repos and use_local_repos:
         logging.error(
             f"The `--update_repos` and `--use_local_repos` should not be True at the same time. They are global setting for all repos. `--update_repos` means that update all repos to sync with remote, and `--use_local_repos` means that don't update when local repo is existing."
@@ -189,7 +190,7 @@ def setup(
         logging.info(
             f"Now download and update the repos: {list(repo.name for repo in repos_to_get)}."
         )
-        getter.get(force=True, platform=platform)
+        getter.get(force=True, platform=platform, custom_git_url=custom_git_url)
         logging.info("All repos are existing.")
     else:
         logging.info("No repo need to download or update.")

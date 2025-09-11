@@ -104,6 +104,12 @@ def args_cfg():
         default=None,
         help="Replace dependency version when installing from repositories.",
     )
+    install_group.add_argument(
+        "--git_url",
+        type=str,
+        default=None,
+        help="Custom git repository URL (e.g., https://github.com/yourname/PaddleDetection.git).",  # 自定义 git 仓库 URL
+    )
 
     ################# pipeline predict #################
     pipeline_group.add_argument(
@@ -342,6 +348,30 @@ def install(args):
         repo_names = plugins
     elif len(plugins) == 0:
         repo_names = get_all_supported_repo_names()
+    
+    # 处理自定义 git_url 参数
+    custom_git_url = None
+    if args.git_url:
+        # 验证 git_url 格式
+        if not args.git_url.startswith(('https://', 'http://')):
+            logging.error("自定义 git_url 必须以 http:// 或 https:// 开头")
+            sys.exit(1)
+        
+        # 从 git_url 提取仓库名称
+        url_parts = args.git_url.split('/')
+        if len(url_parts) < 2:
+            logging.error("无效的 git_url 格式")
+            sys.exit(1)
+        
+        repo_name = url_parts[-1].replace('.git', '')
+        custom_git_url = args.git_url
+        
+        # 验证仓库名称是否在支持列表中
+        if repo_name not in repo_names:
+            logging.warning(f"自定义仓库 {repo_name} 不在官方支持列表中，但仍会尝试安装")
+        
+        logging.info(f"使用自定义 git 仓库: {custom_git_url}")
+    
     setup(
         repo_names=repo_names,
         no_deps=args.no_deps,
@@ -349,6 +379,7 @@ def install(args):
         update_repos=args.update_repos,
         use_local_repos=args.use_local_repos,
         deps_to_replace=args.deps_to_replace,
+        custom_git_url=custom_git_url,
     )
     return
 
