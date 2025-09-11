@@ -423,7 +423,25 @@ class RepositoryGroupGetter(object):
         if force:
             self.remove()
         for repo in self.repos:
-            repo.download()
+            # 如果本地仓库不存在，则获取它
+            if not repo.check_repo_exiting():
+                if custom_git_url:
+                    # 使用自定义git地址克隆
+                    logging.info(f"使用自定义 git 仓库进行克隆: {custom_git_url}")
+                    branch = repo.meta.get("branch")
+                    cmd = f"git clone {custom_git_url} {repo.root_dir}"
+                    if branch:
+                        cmd = f"git clone -b {branch} {custom_git_url} {repo.root_dir}"
+
+                    # 使用os.system执行命令
+                    result = os.system(cmd)
+                    if result != 0:
+                        raise RuntimeError(f"克隆仓库失败: {custom_git_url}")
+                else:
+                    # 使用默认URL下载
+                    repo.download()
+
+            # 对现有仓库（无论是刚克隆的还是已存在的）执行更新
             repo.update(platform=platform, custom_git_url=custom_git_url)
 
     def remove(self):
