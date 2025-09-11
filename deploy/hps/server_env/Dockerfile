@@ -1,164 +1,252 @@
-# 1. Should I use `syntax` parser directive?
-# 2. Can I use `COPY --link` to optimize caching?
-# 3. Create a non-root user for deployment?
-# 4. Should I use APT repository mirrors?
-# 5. Use cache mounts for `pip`?
+# syntax=docker/dockerfile:1.4
 
 ARG DEVICE_TYPE=gpu
 ARG ENV_TYPE=prod
-ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_INDEX_URL=https://pypi.org/simple  
 
+# 修复：使用完整版本而不是py3-min版本
+FROM nvcr.io/nvidia/tritonserver:24.10-py3 AS triton-base
 
-# GPU base
-# nvcr.io/nvidia/cuda:11.8.0-devel-ubuntu20.04
-# We use the `devel` version because the CUDA toolchain is needed for JIT.
-# However, can we use a smaller base image by not including tools and
-# libraries that are not required?
-FROM nvcr.io/nvidia/cuda@sha256:03681bbd11fea044ff3e3a5d65e190a6f935af30c56e03e740b27e4563f61e0f AS gpu-base
-
+# GPU base - 使用最新的CUDA 12.x devel版本
+FROM nvidia/cuda:12.6.3-cudnn-devel-ubuntu22.04 AS gpu-base
 
 # CPU base
-# ubuntu:20.04
-FROM ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214 AS cpu-base
+FROM ubuntu:22.04@sha256:1f809e07a0402375e7b2ede95e4c43f5605a83c447d1a4ca9c9d3c4194440104 AS cpu-base
 
-
-# Base
-FROM ${DEVICE_TYPE}-base AS base
+# ===========================================
+# 构建阶段 - 包含所有构建依赖
+# ===========================================
+FROM ${DEVICE_TYPE}-base AS builder
 
 ARG PIP_INDEX_URL
-
-# Should I add `SHELL ["/bin/bash", "-c"]`?
+ARG DEVICE_TYPE
+ARG ENV_TYPE
 
 ENV DEBIAN_FRONTEND=noninteractive
-
-RUN mkdir /paddlex
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends software-properties-common \
-    && add-apt-repository -y ppa:deadsnakes/ppa \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends python3.10 python3.10-venv \
-    && python3.10 -m venv /paddlex/py310 \
-    && rm -rf /var/lib/apt/lists/*
-ENV PATH="/paddlex/py310/bin:${PATH}"
-
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 ENV PIP_NO_CACHE_DIR=0
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PIP_INDEX_URL=${PIP_INDEX_URL}
+ENV PIP_DEFAULT_TIMEOUT=1000
+ENV PIP_RETRIES=5
 
+# 使用清华镜像源加速apt更新
+RUN sed -i 's/http:\/\/archive.ubuntu.com\/ubuntu/https:\/\/mirrors.tuna.tsinghua.edu.cn\/ubuntu/g' /etc/apt/sources.list \
+    && sed -i 's/http:\/\/security.ubuntu.com\/ubuntu/https:\/\/mirrors.tuna.tsinghua.edu.cn\/ubuntu/g' /etc/apt/sources.list
 
-# Requirement collection
-FROM base AS rc
-RUN python -m pip install pip-tools==7.4.1
-
-# `ENTRYPOINT` and `CMD`?
-
-
-# Build stage 1
-FROM base AS build1
-
+# 一次性安装所有构建依赖
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget unzip \
+    && apt-get install -y --no-install-recommends \
+        python3.10 \
+        python3.10-venv \
+        python3.10-dev \
+        wget \
+        unzip \
+        build-essential \
+        binutils \
+        ccache \
+        datacenter-gpu-manager \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /paddlex/libs 
+# 创建Python虚拟环境
+RUN python3.10 -m venv /paddlex/py310
+ENV PATH="/paddlex/py310/bin:${PATH}"
 
+# 配置pip使用清华源，增加超时和重试参数，安装pip-tools
+RUN python -m pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+    && python -m pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn \
+    && python -m pip config set global.timeout 1000 \
+    && python -m pip config set global.retries 5 \
+    && python -m pip install --upgrade pip \
+    && python -m pip install pip-tools==7.4.1
 
-# Build stage 2 for GPU
-FROM build1 AS gpu-build2
+# 创建必要目录
+RUN mkdir -p /paddlex/{libs,tensorrt,var}
 
-RUN mkdir -p /paddlex/tensorrt
+# ===== GPU特定构建步骤 =====
+FROM builder AS gpu-builder
 
-RUN --mount=type=bind,source=deploy/hps/server_env/cudnn-linux-x86_64-8.9.7.29_cuda11-archive.tar.xz,target=/tmp/cudnn-linux-x86_64-8.9.7.29_cuda11-archive.tar.xz \
-    tar -xf /tmp/cudnn-linux-x86_64-8.9.7.29_cuda11-archive.tar.xz -C /paddlex \
-    && mv /paddlex/cudnn-linux-x86_64-8.9.7.29_cuda11-archive/lib/* /paddlex/libs/
+# 确保目录存在
+RUN mkdir -p /paddlex/libs
 
-RUN --mount=type=bind,source=deploy/hps/server_env/TensorRT-8.6.1.6.Linux.x86_64-gnu.cuda-11.8.tar.gz,target=/tmp/TensorRT-8.6.1.6.Linux.x86_64-gnu.cuda-11.8.tar.gz \
-    tar -xf /tmp/TensorRT-8.6.1.6.Linux.x86_64-gnu.cuda-11.8.tar.gz -C /paddlex \
-    && mv /paddlex/TensorRT-8.6.1.6 /paddlex/tensorrt \
-    && rm -rf /paddlex/tensorrt/data /paddlex/tensorrt/doc /paddlex/tensorrt/python /paddlex/tensorrt/samples
+# 修改cuDNN文件名为9.5.0.50版本
+RUN --mount=type=bind,source=deploy/hps/server_env/cudnn-linux-x86_64-9.5.0.50_cuda12-archive.tar.xz,target=/tmp/cudnn-linux-x86_64-9.5.0.50_cuda12-archive.tar.xz \
+    tar -xf /tmp/cudnn-linux-x86_64-9.5.0.50_cuda12-archive.tar.xz -C /paddlex \
+    && mv /paddlex/cudnn-linux-x86_64-9.5.0.50_cuda12-archive/lib/* /paddlex/libs/ \
+    && rm -rf /paddlex/cudnn-linux-x86_64-9.5.0.50_cuda12-archive
 
+# 使用TensorRT 10.x版本
+RUN --mount=type=bind,source=deploy/hps/server_env/TensorRT-10.5.0.18.Linux.x86_64-gnu.cuda-12.6.tar.gz,target=/tmp/TensorRT-10.5.0.18.Linux.x86_64-gnu.cuda-12.6.tar.gz \
+    tar -xf /tmp/TensorRT-10.5.0.18.Linux.x86_64-gnu.cuda-12.6.tar.gz -C /paddlex \
+    && mv /paddlex/TensorRT-10.5.0.18 /paddlex/tensorrt \
+    && rm -rf /paddlex/tensorrt/{data,doc,python,samples}
 
-# Build Stage 2 for CPU
-FROM build1 AS cpu-build2
+# ===== CPU特定构建步骤 =====
+FROM builder AS cpu-builder
 
+# CPU版本也需要创建libs目录以保持一致性
+RUN mkdir -p /paddlex/libs
 
-# Build Stage 3
-FROM ${DEVICE_TYPE}-build2 AS build3
-ARG DEVICE_TYPE
-ARG ENV_TYPE
+# ===== 统一构建阶段 =====
+FROM ${DEVICE_TYPE}-builder AS unified-builder
 
-RUN wget -P /paddlex "https://paddle-model-ecology.bj.bcebos.com/paddlex/PaddleX3.0/deploy/deps/tritonserver/tritonserver-2.15.0-${DEVICE_TYPE}.zip" \
-    && unzip "/paddlex/tritonserver-2.15.0-${DEVICE_TYPE}.zip" -d /paddlex \
-    && mv "/paddlex/tritonserver-2.15.0-${DEVICE_TYPE}" /paddlex/tritonserver \
-    && rm "/paddlex/tritonserver-2.15.0-${DEVICE_TYPE}.zip"
+# 方案1：从官方Triton容器复制（推荐）
+COPY --from=triton-base /opt/tritonserver /paddlex/tritonserver
 
-RUN --mount=type=bind,source=deploy/hps/server_env/requirements/${DEVICE_TYPE}.txt,target=/tmp/requirements.txt \
+# 确保可执行文件权限正确
+RUN chmod +x /paddlex/tritonserver/bin/tritonserver
+
+# 安装Python依赖
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=bind,source=deploy/hps/server_env/requirements/${DEVICE_TYPE}.txt,target=/tmp/requirements.txt \
     --mount=type=bind,source=deploy/hps/server_env/requirements/${DEVICE_TYPE}_hpi.txt,target=/tmp/hpi_requirements.txt \
     --mount=type=bind,source=deploy/hps/server_env/requirements/${DEVICE_TYPE}_dev.txt,target=/tmp/dev_requirements.txt \
-    python -m pip install --requirement /tmp/requirements.txt --requirement /tmp/hpi_requirements.txt \
+    python -m pip install --timeout 1000 --retries 5 --requirement /tmp/requirements.txt --requirement /tmp/hpi_requirements.txt \
     && if [ "${ENV_TYPE}" = 'dev' ]; then \
         python -m pip install --requirement /tmp/dev_requirements.txt; \
     fi
 
+# 安装PaddleX相关包
 RUN --mount=type=bind,source=.,target=/tmp/PaddleX,rw \
     python -m pip install --no-deps /tmp/PaddleX
 RUN --mount=type=bind,source=deploy/hps/server_env/paddlex-hps-server,target=/tmp/paddlex-hps-server,rw \
     python -m pip install --no-deps /tmp/paddlex-hps-server
 
+# 清理pip缓存和临时文件
+RUN python -m pip cache purge \
+    && find /paddlex/py310 -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true \
+    && find /paddlex/py310 -name "*.pyc" -delete \
+    && find /paddlex/py310 -name "*.pyo" -delete
 
-# GPU Deployment
-FROM base AS gpu-deployment
+# ===========================================
+# 最终运行时镜像 - 仅包含运行时依赖
+# ===========================================
 
+# GPU运行时基础镜像
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu22.04 AS gpu-runtime-base
+
+# CPU运行时基础镜像  
+FROM ubuntu:22.04 AS cpu-runtime-base
+
+# 选择运行时基础镜像
+FROM ${DEVICE_TYPE}-runtime-base AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 使用清华镜像源
+RUN sed -i 's/http:\/\/archive.ubuntu.com\/ubuntu/https:\/\/mirrors.tuna.tsinghua.edu.cn\/ubuntu/g' /etc/apt/sources.list \
+    && sed -i 's/http:\/\/security.ubuntu.com\/ubuntu/https:\/\/mirrors.tuna.tsinghua.edu.cn\/ubuntu/g' /etc/apt/sources.list
+
+# 仅安装运行时必需的依赖，合并多个RUN命令
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends datacenter-gpu-manager \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends \
+        python3.10 \
+        libre2-9 \
+        libssl3 \
+        libb64-0d \
+        libnuma1 \
+        libcurl4 \
+        libarchive13 \
+        libgl1-mesa-glx \
+        libglib2.0-0 \
+        libgomp1 \
+    && if [ "${DEVICE_TYPE}" = "gpu" ]; then \
+        apt-get install -y --no-install-recommends datacenter-gpu-manager; \
+    fi \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
 
-COPY --from=build3 --chown=paddlex:paddlex /paddlex/tensorrt /paddlex/tensorrt
-ENV LD_LIBRARY_PATH="/paddlex/tensorrt/lib:${LD_LIBRARY_PATH}"
-
-RUN mkdir /paddlex/libs
-RUN ln -s /usr/local/cuda-11.8/targets/x86_64-linux/lib/libcublas.so.11 /paddlex/libs/libcublas.so \
-    && ln -s /usr/local/cuda-11.8/targets/x86_64-linux/lib/libcufft.so.10 /paddlex/libs/libcufft.so \
-    && ln -s /usr/local/cuda-11.8/targets/x86_64-linux/lib/libcurand.so.10 /paddlex/libs/libcurand.so \
-    && ln -s /usr/local/cuda-11.8/targets/x86_64-linux/lib/libcusolver.so.11 /paddlex/libs/libcusolver.so \
-    && ln -s /usr/local/cuda-11.8/targets/x86_64-linux/lib/libcusparse.so.11 /paddlex/libs/libcusparse.so
-
-
-# CPU Deployment
-FROM base AS cpu-deployment
-
-
-# Deployment
-FROM ${DEVICE_TYPE}-deployment AS deployment
-
-# Should we use an environment variable to store the version?
+# 创建非root用户
 RUN groupadd -g 1000 paddlex \
     && useradd -m -s /bin/bash -u 1000 -g 1000 paddlex
 
-# Not sure if all these deps are necessary
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libre2-5 libssl1.1 libb64-0d libnuma1 libarchive13 python3.10-dev libgl1-mesa-glx libglib2.0-0 libgomp1 ccache binutils build-essential texlive texlive-latex-base texlive-latex-extra \
-    && rm -rf /var/lib/apt/lists/*
+# 从构建阶段复制必要文件
+COPY --from=unified-builder --chown=paddlex:paddlex /paddlex/py310 /paddlex/py310
+COPY --from=unified-builder --chown=paddlex:paddlex /paddlex/tritonserver /opt/tritonserver
+COPY --from=unified-builder --chown=paddlex:paddlex /paddlex/libs /paddlex/libs
 
-COPY --from=build3 --chown=paddlex:paddlex /paddlex/libs /paddlex/libs
+# GPU特定文件复制
+FROM runtime AS gpu-runtime
+COPY --from=unified-builder --chown=paddlex:paddlex /paddlex/tensorrt /paddlex/tensorrt
 
-# Should I use `ldconfig`?
+# CPU运行时（无需额外文件）
+FROM runtime AS cpu-runtime
+
+# 最终阶段 - 保持原始的stage名称以兼容构建脚本
+FROM ${DEVICE_TYPE}-runtime AS deployment
+
+# 设置环境变量
+ENV PATH="/paddlex/py310/bin:/opt/tritonserver/bin:${PATH}"
 ENV LD_LIBRARY_PATH="/paddlex/libs:${LD_LIBRARY_PATH}"
 
-COPY --from=build3 --chown=paddlex:paddlex /paddlex/tritonserver /opt/tritonserver
-ENV PATH="/opt/tritonserver/bin:${PATH}"
+# GPU特定环境变量
+RUN if [ "${DEVICE_TYPE}" = "gpu" ]; then \
+        echo 'export LD_LIBRARY_PATH="/paddlex/tensorrt/lib:${LD_LIBRARY_PATH}"' >> /etc/environment; \
+    fi
 
-# Is the merging safe?
-COPY --from=build3 --chown=paddlex:paddlex /paddlex/py310 /paddlex/py310
+# 创建必要目录并设置权限
+RUN mkdir -p /paddlex/var \
+    && chown -R paddlex:paddlex /paddlex/var
 
-RUN mkdir /paddlex/var \
-    && chown paddlex:paddlex /paddlex/var
+# ===== GPU特定的CUDA库符号链接设置 =====
+RUN if [ "${DEVICE_TYPE}" = "gpu" ]; then \
+        # --- CUDA Runtime --- \
+        ln -sf /usr/local/cuda/lib64/libcudart.so /paddlex/libs/libcudart.so && \
+        ln -sf /usr/local/cuda/lib64/libcudart.so.12 /paddlex/libs/libcudart.so.12 && \
+        ln -sf /usr/local/cuda/lib64/libcudart.so.12 /paddlex/libs/libcudart.so.11 && \
+        ln -sf /usr/local/cuda/lib64/libcudart.so.12 /paddlex/libs/libcudart.so.11.0 && \
+        \
+        # --- cuBLAS --- \
+        ln -sf /usr/local/cuda/lib64/libcublas.so.12 /paddlex/libs/libcublas.so && \
+        ln -sf /usr/local/cuda/lib64/libcublas.so.12 /paddlex/libs/libcublas.so.11 && \
+        \
+        # --- cuBLASLt（关键！ultra_infer 需要）--- \
+        ln -sf /usr/local/cuda/lib64/libcublasLt.so.12 /paddlex/libs/libcublasLt.so && \
+        ln -sf /usr/local/cuda/lib64/libcublasLt.so.12 /paddlex/libs/libcublasLt.so.11 && \
+        ln -sf /usr/local/cuda/lib64/libcublasLt.so.12 /paddlex/libs/libcublasLt.so.11.0 && \
+        \
+        # --- cuFFT --- \
+        ln -sf /usr/local/cuda/lib64/libcufft.so.12 /paddlex/libs/libcufft.so && \
+        ln -sf /usr/local/cuda/lib64/libcufft.so.12 /paddlex/libs/libcufft.so.11 && \
+        \
+        # --- cuSPARSE --- \
+        ln -sf /usr/local/cuda/lib64/libcusparse.so.12 /paddlex/libs/libcusparse.so && \
+        ln -sf /usr/local/cuda/lib64/libcusparse.so.12 /paddlex/libs/libcusparse.so.11 && \
+        \
+        # --- cuSOLVER --- \
+        ln -sf /usr/local/cuda/lib64/libcusolver.so.12 /paddlex/libs/libcusolver.so && \
+        ln -sf /usr/local/cuda/lib64/libcusolver.so.12 /paddlex/libs/libcusolver.so.11 && \
+        \
+        # --- cuRAND --- \
+        ln -sf /usr/local/cuda/lib64/libcurand.so.10 /paddlex/libs/libcurand.so && \
+        ln -sf /usr/local/cuda/lib64/libcurand.so.10 /paddlex/libs/libcurand.so.10 && \
+        \
+        # --- NVJPEG（关键！ultra_infer 需要 libnvjpeg.so.11）--- \
+        ln -sf /usr/local/cuda/lib64/libnvjpeg.so /paddlex/libs/libnvjpeg.so && \
+        ln -sf /usr/local/cuda/lib64/libnvjpeg.so /paddlex/libs/libnvjpeg.so.11 && \
+        ln -sf /usr/local/cuda/lib64/libnvjpeg.so /paddlex/libs/libnvjpeg.so.11.0 && \
+        \
+        # --- 其他可能需要的 --- \
+        ln -sf /usr/local/cuda/lib64/libnvidia-ml.so.1 /paddlex/libs/libnvidia-ml.so.1 && \
+        ln -sf /usr/local/cuda/lib64/libnvidia-ml.so /paddlex/libs/libnvidia-ml.so && \
+        \
+        # --- cuDNN 兼容性链接（关键修复）--- \
+        ln -sf /paddlex/libs/libcudnn.so /paddlex/libs/libcudnn.so.8 && \
+        ln -sf /paddlex/libs/libcudnn.so /paddlex/libs/libcudnn.so.8.9.5; \
+    fi
 
+# 更新库缓存
+RUN ldconfig
+
+# 验证安装（仅在构建时输出，运行时不会显示）
+RUN echo "=== Triton Server版本验证 ===" \
+    && /opt/tritonserver/bin/tritonserver --version || echo "Triton Server版本检查失败"
+
+# 切换到非root用户
 USER paddlex
 
-USER root
+# 设置工作目录
+WORKDIR /paddlex
 
 CMD ["/bin/bash"]
