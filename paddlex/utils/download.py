@@ -47,35 +47,18 @@ class _ProgressPrinter(object):
 def _download(url, save_path, print_progress):
     if print_progress:
         print(f"Connecting to {url} ...", file=sys.stderr)
+        print(f"Downloading {os.path.basename(save_path)} with wget...", file=sys.stderr)
 
-    with requests.get(url, stream=True, timeout=15) as r:
-        r.raise_for_status()
+    # 使用 wget 进行下载，它会显示自己的进度条
+    cmd = f'wget "{url}" -O "{save_path}"'
 
-        total_length = r.headers.get("content-length")
+    result = os.system(cmd)
 
-        if total_length is None:
-            with open(save_path, "wb") as f:
-                shutil.copyfileobj(r.raw, f)
-        else:
-            with open(save_path, "wb") as f:
-                dl = 0
-                total_length = int(total_length)
-                if print_progress:
-                    printer = _ProgressPrinter()
-                    print(
-                        f"Downloading {os.path.basename(save_path)} ...",
-                        file=sys.stderr,
-                    )
-                for data in r.iter_content(chunk_size=4096):
-                    dl += len(data)
-                    f.write(data)
-                    if print_progress:
-                        done = int(50 * dl / total_length)
-                        printer.print(
-                            f"[{'=' * done:<50s}] {float(100 * dl) / total_length:.2f}%"
-                        )
-            if print_progress:
-                printer.print(f"[{'=' * 50:<50s}] {100:.2f}%", end=True)
+    if result != 0:
+        # 清理可能未下载完成的空文件或不完整文件
+        if os.path.exists(save_path):
+            os.remove(save_path)
+        raise RuntimeError(f"wget 命令执行失败，返回码: {result}。请确保您的系统中已安装 wget 并将其添加到了环境变量 PATH 中。")
 
 
 def _extract_zip_file(file_path, extd_dir):
