@@ -11,7 +11,6 @@ python -m piptools compile \
     -o "requirements/${DEVICE_TYPE}.txt" \
     --allow-unsafe \
     --strip-extras \
-    --no-emit-index-url \
     --no-emit-trusted-host \
     --extra 'base' \
     --extra 'serving' \
@@ -24,7 +23,6 @@ python -m piptools compile \
     -o "requirements/${DEVICE_TYPE}_hpi.txt" \
     --allow-unsafe \
     --strip-extras \
-    --no-emit-index-url \
     --no-emit-trusted-host \
     "requirements/${DEVICE_TYPE}_hpi.in"
 chown "${OUID}":"${OGID}" "requirements/${DEVICE_TYPE}_hpi.txt"
@@ -35,7 +33,6 @@ python -m piptools compile \
     -o "requirements/${DEVICE_TYPE}_dev.txt" \
     --allow-unsafe \
     --strip-extras \
-    --no-emit-index-url \
     --no-emit-trusted-host \
     "requirements/${DEVICE_TYPE}_dev.in" 
 chown "${OUID}":"${OGID}" "requirements/${DEVICE_TYPE}_dev.txt"
