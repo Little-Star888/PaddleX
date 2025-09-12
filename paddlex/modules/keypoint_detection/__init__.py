@@ -16,3 +16,9 @@ from .dataset_checker import KeypointDatasetChecker
 from .evaluator import KeypointEvaluator
 from .exportor import KeypointExportor
 from .trainer import KeypointTrainer
+
+# 四边形关键点检测模型已合并到keypoint_detection模块
+from ..quadrilateral_keypoint_detection.dataset_checker import QuadrilateralKeypointDatasetChecker
+from ..quadrilateral_keypoint_detection.evaluator import QuadrilateralKeypointEvaluator
+from ..quadrilateral_keypoint_detection.exportor import QuadrilateralKeypointExportor
+from ..quadrilateral_keypoint_detection.trainer import QuadrilateralKeypointTrainer

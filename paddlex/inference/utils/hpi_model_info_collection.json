@@ -529,6 +529,11 @@
         "onnxruntime",
         "paddle"
       ],
+      "PP-TinyPose_256x192_Quad": [
+        "openvino",
+        "onnxruntime",
+        "paddle"
+      ],
       "PP-DocLayout-L": [
         "onnxruntime",
         "paddle_mkldnn",
@@ -4763,6 +4768,21 @@
         "onnxruntime",
         "paddle"
       ],
+      "PP-TinyPose_256x192_Quad": [
+        "tensorrt",
+        "onnxruntime",
+        "paddle"
+      ],
+      "PP-TinyPose_256x192_Quad": [
+        "tensorrt",
+        "onnxruntime",
+        "paddle"
+      ],
+      "PP-TinyPose_256x192_Quad": [
+        "tensorrt",
+        "onnxruntime",
+        "paddle"
+      ],
       "PP-DocLayout-L": [
         "paddle",
         "onnxruntime"
@@ -8685,6 +8705,18 @@
         "paddle"
       ],
       "PP-TinyPose_256x192": [
+        "onnxruntime",
+        "paddle"
+      ],
+      "PP-TinyPose_256x192_Quad": [
+        "onnxruntime",
+        "paddle"
+      ],
+      "PP-TinyPose_256x192_Quad": [
+        "onnxruntime",
+        "paddle"
+      ],
+      "PP-TinyPose_256x192_Quad": [
         "onnxruntime",
         "paddle"
       ],

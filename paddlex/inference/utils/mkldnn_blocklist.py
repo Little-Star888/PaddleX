@@ -31,6 +31,7 @@ MKLDNN_BLOCKLIST = [
     "SOLOv2",
     "PP-TinyPose_128x96",
     "PP-TinyPose_256x192",
+    "PP-TinyPose_256x192_Quad",
     "Cascade-FasterRCNN-ResNet50-FPN",
     "Cascade-FasterRCNN-ResNet50-vd-SSLDv2-FPN",
     "Co-DINO-Swin-L",

@@ -60,6 +60,13 @@ def draw_keypoints(img, results, visual_thresh=0.1, ids=None):
             (14, 16),
             (11, 12),
         ]
+    elif kpt_nums == 4:  # plot quadrilateral keypoint
+        EDGES = [
+            (0, 1),  # top-left to top-right
+            (1, 2),  # top-right to bottom-right
+            (2, 3),  # bottom-right to bottom-left
+            (3, 0),  # bottom-left to top-left
+        ]
     else:  # plot mpii keypoint
         EDGES = [
             (0, 1),

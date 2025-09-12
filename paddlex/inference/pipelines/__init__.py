@@ -35,7 +35,16 @@ from .image_multilabel_classification import ImageMultiLabelClassificationPipeli
 from .instance_segmentation import InstanceSegmentationPipeline
 from .keypoint_detection import KeypointDetectionPipeline
 from .layout_parsing import LayoutParsingPipeline
+from .quadrilateral_keypoint_detection import QuadrilateralKeypointDetectionPipeline
 from .m_3d_bev_detection import BEVDet3DPipeline
+
+# 确保四边形关键点检测产线被注册
+try:
+    # 强制触发类的定义以确保注册
+    _ = QuadrilateralKeypointDetectionPipeline
+except Exception as e:
+    import logging
+    logging.warning(f"Failed to register QuadrilateralKeypointDetectionPipeline: {e}")
 from .multilingual_speech_recognition import MultilingualSpeechRecognitionPipeline
 from .object_detection import ObjectDetectionPipeline
 from .ocr import OCRPipeline
@@ -101,6 +110,7 @@ def load_pipeline_config(pipeline: str) -> Dict[str, Any]:
     return config
 
 
+# 在创建产线时的特殊处理
 def create_pipeline(
     pipeline: Optional[str] = None,
     config: Optional[Dict[str, Any]] = None,
@@ -154,6 +164,24 @@ def create_pipeline(
             )
         config = config.copy()
     pipeline_name = config["pipeline_name"]
+    
+    # 特殊处理：如果请求的是四边形关键点检测产线，确保它被注册
+    if pipeline_name == "quadrilateral_keypoint_detection":
+        try:
+            # 强制导入以确保注册
+            from .quadrilateral_keypoint_detection import QuadrilateralKeypointDetectionPipeline
+            # 检查是否已注册
+            all_entities = BasePipeline.all()
+            if "quadrilateral_keypoint_detection" not in all_entities:
+                logging.error("QuadrilateralKeypointDetectionPipeline not registered after import")
+                # 手动注册
+                if hasattr(BasePipeline, '_AutoRegisterABCMetaClass__registered_map'):
+                    registered_map = getattr(BasePipeline, '_AutoRegisterABCMetaClass__registered_map')
+                    registered_map["quadrilateral_keypoint_detection"] = QuadrilateralKeypointDetectionPipeline
+                    logging.info("Manually registered QuadrilateralKeypointDetectionPipeline")
+        except Exception as e:
+            logging.error(f"Failed to handle quadrilateral_keypoint_detection pipeline: {e}")
+    
     if use_hpip is None:
         use_hpip = config.pop("use_hpip", False)
     else:

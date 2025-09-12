@@ -92,10 +92,29 @@ class KptPredictor(DetPredictor):
         self.flip = flip
         self.use_udp = use_udp
         super().__init__(*args, **kwargs)
+        
+        # 尝试从pre_ops中获取TopDownAffine的input_size
+        self.input_size = None
         for op in self.pre_ops:
             if isinstance(op, TopDownAffine):
                 self.input_size = op.input_size
                 break
+        
+        # 容错处理：如果没找到TopDownAffine或input_size为None，则尝试从config中获取
+        if self.input_size is None:
+            # 检查是否在config中设置了input_size
+            if 'Preprocess' in self.config:
+                for cfg in self.config['Preprocess']:
+                    if 'trainsize' in cfg:
+                        self.input_size = cfg['trainsize']
+                        break
+            
+            # 默认值，确保input_size始终有值
+            if self.input_size is None:
+                self.input_size = (256, 192)  # 设置一个合理的默认值
+                logging.warning("Failed to get input_size from pre_ops or config, using default value (256, 192)")
+        
+        # 设置shift_heatmap属性
         if any([name in self.model_name for name in ["PP-TinyPose"]]):
             self.shift_heatmap = True
         else:

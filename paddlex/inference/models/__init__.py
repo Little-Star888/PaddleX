@@ -35,6 +35,7 @@ from .image_unwarping import WarpPredictor
 from .instance_segmentation import InstanceSegPredictor
 from .keypoint_detection import KptPredictor
 from .m_3d_bev_detection import BEVDet3DPredictor
+from .quadrilateral_keypoint_detection import KptPredictor as QuadrilateralKptPredictor
 
 # from .face_recognition import FaceRecPredictor
 from .multilingual_speech_recognition import WhisperPredictor

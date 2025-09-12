@@ -44,6 +44,11 @@ from .keypoint_detection import (
     KeypointEvaluator,
     KeypointExportor,
     KeypointTrainer,
+    # 四边形关键点检测模型已合并到keypoint_detection模块
+    QuadrilateralKeypointDatasetChecker,
+    QuadrilateralKeypointEvaluator,
+    QuadrilateralKeypointExportor,
+    QuadrilateralKeypointTrainer,
 )
 from .m_3d_bev_detection import (
     BEVFusionDatasetChecker,

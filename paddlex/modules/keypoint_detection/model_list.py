@@ -13,4 +13,4 @@
 # limitations under the License.
 
 
-MODELS = ["PP-TinyPose_128x96", "PP-TinyPose_256x192"]
+MODELS = ["PP-TinyPose_128x96", "PP-TinyPose_256x192", "PP-TinyPose_256x192_Quad"]

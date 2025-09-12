@@ -291,6 +291,7 @@ ALL_MODELS = [
     "YOWO",
     "PP-TinyPose_128x96",
     "PP-TinyPose_256x192",
+    "PP-TinyPose_256x192_Quad",
     "GroundingDINO-T",
     "SAM-H_box",
     "SAM-H_point",
